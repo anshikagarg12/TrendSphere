@@ -10,13 +10,13 @@ app = FastAPI(title="Sentiment Inference Engine")
 # If you eventually deploy this to a cloud instance with a GPU, it will automatically detect and use CUDA.
 device = 0 if torch.cuda.is_available() else -1
 
-print("Loading RoBERTa model... (This will take a minute on the first run to download the weights)")
+print("Loading XLM-RoBERTa Multilingual model... (This will take a minute on the first run to download the weights)")
 
-# 1. Load the model into global memory
+# 1. Load the MULTILINGUAL model into global memory
 sentiment_pipeline = pipeline(
     "sentiment-analysis", 
-    model="cardiffnlp/twitter-roberta-base-sentiment-latest", 
-    tokenizer="cardiffnlp/twitter-roberta-base-sentiment-latest",
+    model="cardiffnlp/twitter-xlm-roberta-base-sentiment",
+    tokenizer="cardiffnlp/twitter-xlm-roberta-base-sentiment",
     device=device,
     truncation=True,
     max_length=512 # Prevents crashes if a social media post exceeds the context window
@@ -37,10 +37,10 @@ async def analyze_batch(batch: TextBatch):
         raise HTTPException(status_code=400, detail="Empty text batch provided.")
     
     try:
-        # The pipeline automatically handles batch processing
-        results = sentiment_pipeline(batch.texts)
+        # THE SPEED HACK: Process 16 texts at the same time to drastically cut down wait time
+        results = sentiment_pipeline(batch.texts, batch_size=16)
         
-        # Standardize the output
+        # Standardize the output (XLM outputs lowercase 'positive', so we capitalize it)
         formatted_results = [
             SentimentResult(
                 label=res['label'].capitalize(),
