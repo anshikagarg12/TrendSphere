@@ -1,83 +1,74 @@
-require('dotenv').config({ path: '../.env' }); // Load the .env file from the root folder
-const express = require('express');
-const cors = require('cors');
-const { Pool } = require('pg');
-const redis = require('redis');
+import express from 'express';
+import cors from 'cors';
+import { createClient } from 'redis';
+import pkg from 'pg';
+const { Pool } = pkg;
+import dotenv from 'dotenv';
+dotenv.config();
 
 const app = express();
-const port = process.env.PORT_NODE || 3000;
-
-// Middleware
 app.use(cors());
 app.use(express.json());
 
-// 1. Connect to PostgreSQL
-const pool = new Pool({
-    connectionString: process.env.DATABASE_URL
-});
+const redisClient = createClient({ url: 'redis://localhost:6379' });
+await redisClient.connect();
 
-// 2. Connect to Redis
-const redisClient = redis.createClient({
-    url: process.env.REDIS_URL
-});
+const pool = new Pool({ connectionString: 'postgresql://admin:secretpassword@localhost:5432/sentiment_db' });
 
-redisClient.on('error', (err) => console.log('Redis Client Error', err));
-
-// 3. The Main Endpoint
 app.post('/api/analyze', async (req, res) => {
-    const { query } = req.body;
-
-    if (!query) {
-        return res.status(400).json({ error: 'Search query is required.' });
-    }
+    // We added backgroundSync to the incoming request
+    const { query, forceRefresh, isPolling, backgroundSync } = req.body;
+    if (!query) return res.status(400).json({ error: "Query required" });
 
     try {
-        console.log(`[GET] Analysis requested for: "${query}"`);
-
-        // STEP A: Check the Database Cache
-        // We only want reports that haven't expired yet
-        const dbResult = await pool.query(
-            `SELECT * FROM cached_sentiment_reports 
-             WHERE search_query = $1 AND expires_at > CURRENT_TIMESTAMP`,
-            [query]
-        );
-
-        // STEP B: If found, return instantly (Zero cost, zero wait time)
-        if (dbResult.rows.length > 0) {
-            console.log(`[*] Cache hit! Returning saved data for "${query}".`);
-            return res.status(200).json({
-                status: 'completed',
-                source: 'cache',
-                data: dbResult.rows[0]
-            });
+        // 1. Handle Explicit Manual Refreshes
+        if (forceRefresh) {
+            await redisClient.rPush('job_queue', query);
+            await redisClient.setEx(`cooldown:${query}`, 30, "true"); // Lock queue for 30s
         }
 
-        // STEP C: If not found, push the job to Redis for the Python worker
-        console.log(`[*] No cache found. Queuing job for "${query}"...`);
-        
-        // Push the query to a Redis list named 'job_queue'
-        await redisClient.lPush('job_queue', query);
+        const { rows } = await pool.query('SELECT * FROM cached_sentiment_reports WHERE search_query = $1', [query]);
 
-        // Tell the frontend that the job is processing
-        return res.status(202).json({
-            status: 'processing',
-            message: 'Your analysis is being generated. Please check back in a few moments.'
-        });
-
-    } catch (error) {
-        console.error('[!] Server Error:', error);
-        res.status(500).json({ error: 'Internal server error' });
+        if (rows.length > 0) {
+            // DATA EXISTS IN DB! 
+            // 2. Handle Continuous Background Syncing
+            if (backgroundSync) {
+                const onCooldown = await redisClient.get(`cooldown:${query}`);
+                if (!onCooldown) {
+                    console.log(`[BACKGROUND SYNC] Quietly triggering deep scrape for: "${query}"`);
+                    await redisClient.rPush('job_queue', query);
+                    await redisClient.setEx(`cooldown:${query}`, 45, "true"); // Wait 45s before allowing another background scrape
+                }
+            }
+            // Always return the DB data instantly so the UI never flickers
+            return res.status(200).json({ data: rows[0], source: 'cache' });
+        } else {
+            // NO DATA EXISTS YET
+            if (!isPolling && !forceRefresh) {
+                console.log(`[QUEUE] Sending brand new job to Python: "${query}"`);
+                await redisClient.rPush('job_queue', query);
+                await redisClient.setEx(`cooldown:${query}`, 30, "true");
+            }
+            return res.status(202).json({ status: "processing", message: "Scrape in progress..." });
+        }
+    } catch (err) {
+        return res.status(500).json({ error: err.message });
     }
 });
-
-// Boot the server
-async function startServer() {
-    await redisClient.connect();
-    console.log('[*] Connected to Redis.');
-    
-    app.listen(port, () => {
-        console.log(`[*] API Gateway running on http://localhost:${port}`);
-    });
-}
-
-startServer();
+// NEW ENDPOINT: Fetch Recent Searches for the Landing Page
+app.get('/api/recent', async (req, res) => {
+    try {
+        // Grab the 5 most recent unique searches from the database
+        const { rows } = await pool.query(`
+            SELECT search_query, positive_pct, negative_pct 
+            FROM cached_sentiment_reports 
+            ORDER BY created_at DESC 
+            LIMIT 5
+        `);
+        return res.status(200).json(rows);
+    } catch (err) {
+        console.error("Recent searches error:", err);
+        return res.status(500).json([]);
+    }
+});
+app.listen(3000, () => console.log('API Gateway running on http://localhost:3000'));
