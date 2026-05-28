@@ -12,7 +12,6 @@ export default function App() {
   const [isListening, setIsListening] = useState(false);
   const [recentSearches, setRecentSearches] = useState([]);
 
-  // Fetch Recent Searches on Initial Load
   useEffect(() => {
     const fetchRecent = async () => {
       try {
@@ -24,8 +23,6 @@ export default function App() {
     fetchRecent();
   }, []);
 
-  // Background Sync Poller
-  // Background Sync Poller
   useEffect(() => {
     let interval;
     if (status === 'success' && query) {
@@ -34,34 +31,40 @@ export default function App() {
           const response = await fetch('/api/analyze', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            // THE FIX: Tell Node this is an active user wanting more data!
             body: JSON.stringify({ query: query, backgroundSync: true }) 
           });
           const result = await response.json();
-          if (response.status === 200 && result.data) setData(result.data);
+          if (response.status === 200 && result.data) {
+            const safeData = {
+              ...result.data,
+              raw_posts: typeof result.data.raw_posts === 'string' ? JSON.parse(result.data.raw_posts || "[]") : result.data.raw_posts
+            };
+            setData(safeData);
+          }
         } catch (e) { console.error(e); }
-      }, 15000); // UI checks every 15s (Node will only trigger Python every 45s due to cooldown)
+      }, 15000); 
     }
     return () => clearInterval(interval);
   }, [status, query]);
 
-  // Pass an isPolling argument that defaults to false
   const fetchSentiment = async (searchQuery, isPolling = false) => {
     try {
       const response = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        // Send the isPolling flag to the backend
         body: JSON.stringify({ query: searchQuery, isPolling: isPolling })
       });
       const result = await response.json();
 
       if (response.status === 200) {
-        setData(result.data);
+        const safeData = {
+          ...result.data,
+          raw_posts: typeof result.data.raw_posts === 'string' ? JSON.parse(result.data.raw_posts || "[]") : result.data.raw_posts
+        };
+        setData(safeData);
         setSource(result.source === 'cache' ? 'Database Cache' : 'Live Web Scrape');
         setStatus('success');
       } else if (response.status === 202) {
-        // THE FIX: Next time it checks, tell the backend it IS a poll so it doesn't duplicate the job!
         setTimeout(() => fetchSentiment(searchQuery, true), 5000);
       } else {
         setStatus('error');
@@ -109,7 +112,6 @@ export default function App() {
     fetchSentiment(targetQuery);
   };
 
-  // AI Strategic Suggestion Generator
   const generateInsight = () => {
     if (!data) return "";
     const pos = parseFloat(data.positive_pct);
@@ -130,11 +132,10 @@ export default function App() {
 
   return (
     <div className="bg-background text-on-surface min-h-screen font-body selection:bg-primary/30">
-      
       <nav className="fixed top-0 w-full z-50 bg-[#020617]/70 backdrop-blur-xl flex justify-between items-center px-8 h-20 shadow-[0_24px_24px_-12px_rgba(0,0,0,0.4)]">
         <div className="flex items-center gap-8">
           <span className="text-2xl font-black tracking-tighter bg-gradient-to-br from-[#60a5fa] to-[#2563eb] bg-clip-text text-transparent">
-            SentimentPulse
+            TrendSphere
           </span>
         </div>
         <div className="ml-2 ring-2 ring-primary/20 rounded-full p-0.5">
@@ -143,11 +144,9 @@ export default function App() {
       </nav>
 
       <main className="pt-32 pb-20 px-4 md:px-8 max-w-7xl mx-auto space-y-12">
-        
-        {/* Search Hero Section */}
         <section className="max-w-3xl mx-auto text-center space-y-8">
           <div className="space-y-2">
-            <h1 className="text-4xl md:text-5xl font-black tracking-tighter text-on-surface">The Luminous Observer</h1>
+            <h1 className="text-4xl md:text-5xl font-black tracking-tighter text-on-surface">TrendSphere</h1>
             <p className="text-on-surface-variant text-lg">Real-time emotional intelligence for the digital age.</p>
           </div>
           
@@ -182,7 +181,6 @@ export default function App() {
             </div>
           </form>
 
-          {/* Landing Page: Recent Searches Panel */}
           {status === 'idle' && recentSearches.length > 0 && (
             <div className="pt-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
               <p className="text-sm font-bold text-on-surface-variant mb-4 uppercase tracking-widest">Global Pulse</p>
@@ -214,8 +212,6 @@ export default function App() {
 
         {status === 'success' && data && (
           <div className="space-y-8 animate-in fade-in zoom-in duration-500">
-            
-            {/* NEW: AI Contextual Suggestion Card */}
             <div className="bg-gradient-to-r from-surface-container-low to-surface-container-high border border-primary/20 p-6 rounded-2xl flex items-start gap-4">
                <div className="bg-primary/20 p-3 rounded-full text-primary">
                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 0 0 1.5-.189m-1.5.189a6.01 6.01 0 0 1-1.5-.189m3.75 7.478a12.06 12.06 0 0 1-4.5 0m3.75 2.383a14.406 14.406 0 0 1-3 0M14.25 18v-.192c0-.983.658-1.82 1.508-2.316a7.5 7.5 0 1 0-7.517 0c.85.496 1.509 1.333 1.509 2.316V18" /></svg>
