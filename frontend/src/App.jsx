@@ -118,9 +118,9 @@ export default function App() {
     const neg = parseFloat(data.negative_pct);
     const neu = parseFloat(data.neutral_pct);
 
-    if (pos > 50) return "Strategic Overview: The global sentiment is highly favorable. If you are considering an investment, travel, or action related to this topic, the current public consensus is deeply supportive. Risks appear minimal in the short term.";
-    if (neg > 50) return "Strategic Overview: Caution advised. The discourse is predominantly negative or critical. Expect potential disruptions, high public dissatisfaction, or volatile conditions regarding this topic. Review the negative posts closely before proceeding.";
-    if (neu > 50) return "Strategic Overview: The environment is highly factual and stable. There are no extreme emotional reactions pushing the narrative in either direction. Proceed with standard operational logic.";
+    if (pos > 50) return "Strategic Overview:- The global sentiment is highly favorable. If you are considering an investment, travel, or action related to this topic, the current public consensus is deeply supportive. Risks appear minimal in the short term.";
+    if (neg > 50) return "Strategic Overview:- Caution advised. The discourse is predominantly negative or critical. Expect potential disruptions, high public dissatisfaction, or volatile conditions regarding this topic. Review the negative posts closely before proceeding.";
+    if (neu > 50) return "Strategic Overview:- The environment is highly factual and stable. There are no extreme emotional reactions pushing the narrative in either direction. Proceed with standard operational logic.";
     return "Strategic Overview: Opinion is heavily polarized and mixed. The environment is unpredictable, with strong arguments on both sides. Expect controversy or rapid shifts in public opinion.";
   };
 
